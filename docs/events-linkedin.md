@@ -30,6 +30,20 @@ description, and complete RSVP link from the organized agenda is retained; there
 is no shorter version or publication-length cutoff. The image is generated from
 the full agenda. Results remain available after disconnecting LinkedIn.
 
+## Evion source
+
+[Evion Events](https://evion.app/events) is available in each region's **Evion**
+source tab and participates in **Scrape All** and **Prepare**. Click **Scrape Evion
+Bay Area** or **Scrape Evion New York** to refresh the shared feed; either click
+fills both regional workspaces and their combined views.
+
+Events are assigned using their location, venue, and address. Bay Area/SF/Silicon
+Valley and New York/NYC/borough locations are recognized. The feed's discovery
+region tag does not override the physical location. Online events and locations
+that cannot be assigned to either region are excluded from the regional agendas.
+Existing AI relevance, hidden-event, duplicate, and tomorrow-onward date filters
+remain in effect; Evion's `ai_tech` category is also recognized.
+
 ## Optional LinkedIn connection
 
 The existing connection control remains available, but is not required for

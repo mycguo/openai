@@ -1546,7 +1546,7 @@ def _is_evion_ai_relevant(raw_event: Dict) -> bool:
         _ensure_text(raw_event.get("industry")).strip().lower(),
     }
     normalized_categories.discard("")
-    if normalized_categories.intersection({"ai", "genai", "ml", "machine learning", "artificial intelligence"}):
+    if normalized_categories.intersection({"ai", "ai_tech", "genai", "ml", "machine learning", "artificial intelligence"}):
         return True
 
     payload = raw_event.get("payload") if isinstance(raw_event.get("payload"), dict) else {}
@@ -1581,6 +1581,19 @@ def _is_evion_ai_relevant(raw_event: Dict) -> bool:
     )
 
 
+def _format_evion_location(raw_event: Dict) -> str:
+    """Use the event's venue and address, never its discovery-feed region tag."""
+    payload = raw_event.get("payload") if isinstance(raw_event.get("payload"), dict) else {}
+    if raw_event.get("is_online") or payload.get("isOnline"):
+        return "Online"
+    location = _format_location_value(raw_event.get("location") or payload.get("location"))
+    venue = _format_location_value(
+        raw_event.get("venue") or raw_event.get("venue_name") or payload.get("venueName")
+    )
+    address = _format_location_value(raw_event.get("address") or payload.get("address"))
+    return _clean_location_for_display(_merge_location_parts(_merge_location_parts(venue, location), address))
+
+
 def _parse_evion_public_datetime(raw_event: Dict) -> Optional[datetime]:
     date_value = _ensure_text(raw_event.get("event_start_date") or raw_event.get("event_date")).strip()
     if not date_value:
@@ -1596,8 +1609,7 @@ def _parse_evion_public_datetime(raw_event: Dict) -> Optional[datetime]:
             return None
 
     tz_name = _ensure_text(raw_event.get("event_timezone")).strip()
-    location = _ensure_text(raw_event.get("location")).strip()
-    venue = _ensure_text(raw_event.get("venue")).strip()
+    location = _format_evion_location(raw_event)
     if tz_name:
         try:
             return parsed.replace(tzinfo=ZoneInfo(tz_name))
@@ -1616,7 +1628,7 @@ def _parse_evion_public_datetime(raw_event: Dict) -> Optional[datetime]:
     if short_tz in short_tz_map:
         return parsed.replace(tzinfo=ZoneInfo(short_tz_map[short_tz]))
 
-    return parsed.replace(tzinfo=_infer_cerebral_valley_timezone(location, venue))
+    return parsed.replace(tzinfo=_infer_cerebral_valley_timezone(location))
 
 
 def _parse_evion_discovered_datetime(raw_event: Dict) -> Optional[datetime]:
@@ -1626,9 +1638,7 @@ def _parse_evion_discovered_datetime(raw_event: Dict) -> Optional[datetime]:
     if not parsed:
         return None
 
-    location = _ensure_text(raw_event.get("location") or payload.get("location")).strip()
-    venue = _ensure_text(raw_event.get("venue_name") or payload.get("venueName")).strip()
-    timezone_hint = _infer_cerebral_valley_timezone(location, venue)
+    timezone_hint = _infer_cerebral_valley_timezone(_format_evion_location(raw_event))
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone_hint)
     return parsed.astimezone(timezone_hint)
@@ -1645,10 +1655,7 @@ def _map_evion_public_event(raw_event: Dict) -> Optional[Dict]:
     if raw_event.get("is_all_day") or not _ensure_text(raw_event.get("event_start_time") or raw_event.get("event_time")).strip():
         datetime_parts["time_text"] = ""
 
-    location = _merge_location_parts(
-        _ensure_text(raw_event.get("venue")).strip(),
-        _ensure_text(raw_event.get("location")).strip(),
-    )
+    location = _format_evion_location(raw_event)
     description = _clean_description(_ensure_text(raw_event.get("description")))
     url = _ensure_text(raw_event.get("meeting_url")).strip() or f"{EVION_BASE_URL}/events/{slug}"
 
@@ -1679,10 +1686,7 @@ def _map_evion_discovered_event(raw_event: Dict) -> Optional[Dict]:
         or _ensure_text(payload.get("title")).strip()
         or "Untitled Event"
     )
-    location = _merge_location_parts(
-        _ensure_text(raw_event.get("venue_name") or payload.get("venueName")).strip(),
-        _ensure_text(raw_event.get("location") or payload.get("location")).strip(),
-    )
+    location = _format_evion_location(raw_event)
     start_dt = _parse_evion_discovered_datetime(raw_event)
     datetime_parts = _format_datetime_parts(start_dt)
     description = _clean_description(
@@ -2940,7 +2944,8 @@ def _scrape_evion_region_to_state(region_name: str, days: int) -> bool:
     _, _, source_region_results = generate_evion_region_events(days)
     result = (source_region_results or {}).get(region_name) or {}
     region_results = dict(st.session_state.get("evion_region_results") or {})
-    region_results[region_name] = result
+    # One Evion feed contains both cities; route all results into their workspaces.
+    region_results.update(source_region_results or {})
     st.session_state.evion_region_results = region_results
     st.session_state.selected_event_region = region_name
     _refresh_region_combined_state()
@@ -2994,7 +2999,6 @@ def _render_region_source_section(
 def _render_region_tab_content(region_name: str, days_to_scrape: int) -> None:
     luma_region_results = st.session_state.get("luma_region_results") or {}
     cv_region_results = st.session_state.get("cv_region_results") or {}
-    evion_region_results = st.session_state.get("evion_region_results") or {}
     meetup_region_results = st.session_state.get("meetup_region_results") or {}
 
     action_col1, action_col2, action_col3, action_col4, action_col5 = st.columns([1, 1, 1, 1, 1])
@@ -3124,7 +3128,7 @@ def _render_region_tab_content(region_name: str, days_to_scrape: int) -> None:
     with source_tab_evion:
         _render_region_source_section(
             "Evion",
-            evion_region_results.get(region_name),
+            (st.session_state.get("evion_region_results") or {}).get(region_name),
             f"evion-tab-{region_name.lower().replace(' ', '-')}",
             f"No Evion {region_name} events loaded yet.",
         )
@@ -3340,17 +3344,19 @@ def _clean_location_for_display(location: str) -> str:
 
 def _classify_event_region(location: str) -> str:
     lowered = location.lower()
-    if any(keyword in lowered for keyword in ["online", "virtual", "zoom", "google meet"]):
+
+    def contains_place(keywords):
+        return any(re.search(rf"\b{re.escape(keyword)}\b", lowered) for keyword in keywords)
+
+    if contains_place(["online", "virtual", "zoom", "google meet"]):
         return "Online"
-    if any(keyword in lowered for keyword in ["seattle", "washington", "portland", "oregon", "bellevue"]):
-        return "Pacific Northwest"
-    if any(keyword in lowered for keyword in ["new york", "nyc", "brooklyn", "manhattan", "queens", "bronx"]):
+    if contains_place(["new york", "nyc", "brooklyn", "manhattan", "queens", "bronx", "staten island"]):
         return "New York"
-    if any(keyword in lowered for keyword in ["boston", "cambridge", "somerville"]):
-        return "Boston / Cambridge"
-    if any(
-        keyword in lowered
-        for keyword in [
+    if contains_place(
+        [
+            "bay area",
+            "silicon valley",
+            "sf",
             "san francisco",
             "south san francisco",
             "berkeley",
@@ -3378,6 +3384,11 @@ def _classify_event_region(location: str) -> str:
         ]
     ):
         return "Bay Area"
+    if contains_place(["boston", "cambridge", "somerville"]):
+        return "Boston / Cambridge"
+    # Match specific cities first: Washington Street can be in SF or New York.
+    if contains_place(["seattle", "washington", "portland", "oregon", "bellevue"]):
+        return "Pacific Northwest"
     return "Other"
 
 

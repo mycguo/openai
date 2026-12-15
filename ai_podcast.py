@@ -1922,10 +1922,13 @@ def main():
                     st.success("Audio URL set!")
                     st.rerun()
 
-    # ── Steps 2–4: Run the manual workflow, with automation at the bottom ──
-    row2_left = st.container(border=True)
-    row2_right = st.container(border=True)
-    with row2_right:
+    prepare_section = st.container()
+    run_prepare_all = prepare_section.button("Prepare All")
+
+    # Reserve the manual steps here so automation can populate their editors first.
+    manual_steps = st.container(border=True)
+    do_all_section = st.container(border=True)
+    with do_all_section:
         st.subheader("Do All (Fetch → Transcribe → Generate → Publish)")
         save_audio_all = st.checkbox("Save audio to disk", value=True, key="doall_save_audio")
         include_image_all = False
@@ -1933,10 +1936,10 @@ def main():
             include_image_all = st.checkbox("Generate and include image", value=True, key="doall_include_image")
         else:
             st.caption("Set GOOGLE_API_KEY to enable image generation.")
-        run_prepare_all = st.button("Prepare All")
         run_do_all = st.button("Do All", type="primary")
 
-        if run_prepare_all or run_do_all:
+    if run_prepare_all or run_do_all:
+        with (prepare_section if run_prepare_all else do_all_section):
             should_publish = run_do_all
             if should_publish and not token_active:
                 st.error("Connect LinkedIn first to publish.")
@@ -2068,7 +2071,7 @@ def main():
                         import shutil
                         shutil.rmtree(temp_audio_dir, ignore_errors=True)
 
-    with row2_left:
+    with manual_steps:
         # ── Step 2: Transcribe ──
         st.subheader("Transcribe Audio")
         # Check both episode audio_url and direct_audio_url input

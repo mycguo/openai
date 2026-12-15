@@ -17,6 +17,8 @@ from anthropic import Anthropic
 from google import genai
 from google.genai import types
 
+from claude_generation import create_text_message, resolve_sonnet_model
+
 logger = logging.getLogger(__name__)
 
 
@@ -226,10 +228,7 @@ if LANGSMITH_API_KEY:
     os.environ["LANGSMITH_API_KEY"] = LANGSMITH_API_KEY
     os.environ.setdefault("LANGSMITH_TRACING", "true")
     os.environ.setdefault("LANGSMITH_PROJECT", _optional_config("LANGSMITH_PROJECT") or "ai-podcast")
-ANTHROPIC_SONNET_MODEL = (
-    _optional_config("ANTHROPIC_SONNET_MODEL")
-    or "claude-sonnet-4-5"
-)
+ANTHROPIC_SONNET_MODEL = resolve_sonnet_model(_optional_config("ANTHROPIC_SONNET_MODEL"))
 ASSEMBLYAI_API_KEY = _optional_config("ASSEMBLYAI_API_KEY")
 GOOGLE_API_KEY = _optional_config("GOOGLE_API_KEY")
 UPLOAD_ENDPOINT = "https://api.assemblyai.com/v2/upload"
@@ -921,12 +920,12 @@ def _create_google_client() -> genai.Client:
 
 @traceable(name="Claude text generation", run_type="llm")
 def generate_with_claude(prompt: str, temperature: float = 1.0, max_tokens: int = 4000) -> str:
-    client = _create_anthropic_client()
-    response = client.messages.create(
+    response = create_text_message(
+        _create_anthropic_client(),
         model=ANTHROPIC_SONNET_MODEL,
+        prompt=prompt,
         max_tokens=max_tokens,
-        extra_body={"temperature": temperature},
-        messages=[{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+        temperature=temperature,
     )
     stop_reason = getattr(response, "stop_reason", None)
     text_segments = []

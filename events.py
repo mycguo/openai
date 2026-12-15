@@ -23,6 +23,7 @@ from google.genai import types
 import requests
 from bs4 import BeautifulSoup
 
+from claude_generation import create_text_message, resolve_sonnet_model
 from events_preparation import (
     handle_authorization_callback, render_preparation,
 )
@@ -194,10 +195,9 @@ ANTHROPIC_API_KEY = (
     st.secrets.get("ANTHROPIC_API_KEY")
     or os.getenv("ANTHROPIC_API_KEY")
 )
-ANTHROPIC_SONNET_MODEL = (
+ANTHROPIC_SONNET_MODEL = resolve_sonnet_model(
     st.secrets.get("ANTHROPIC_SONNET_MODEL")
     or os.getenv("ANTHROPIC_SONNET_MODEL")
-    or "claude-sonnet-4-5"
 )
 GOOGLE_API_KEY = (
     st.secrets.get("GOOGLE_API_KEY")
@@ -402,22 +402,12 @@ def generate_with_gpt(prompt: str, temperature: float = 0.0, max_tokens: int = 2
 
 def generate_with_claude(prompt: str, temperature: float = 1.0, max_tokens: int = 3000) -> str:
     """Call Anthropic Claude Sonnet and return the text output."""
-    client = _create_anthropic_client()
-    response = client.messages.create(
+    response = create_text_message(
+        _create_anthropic_client(),
         model=ANTHROPIC_SONNET_MODEL,
+        prompt=prompt,
         max_tokens=max_tokens,
-        extra_body={"temperature": temperature},
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": prompt,
-                    }
-                ],
-            }
-        ],
+        temperature=temperature,
     )
     text_segments: List[str] = []
     for block in response.content:
@@ -2056,7 +2046,7 @@ def generate_essay(combined_events_content=None):
                 )
             except Exception as claude_error:  # noqa: BLE001
                 logger.warning("Anthropic Claude request failed: %s", claude_error)
-                st.warning("Anthropic Sonnet 4.5 unavailable; falling back to GPT.")
+                st.warning("Claude is unavailable. Falling back to GPT.")
 
         if raw_result is None:
             raw_result = generate_with_gpt(

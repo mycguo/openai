@@ -1740,23 +1740,36 @@ def _handle_linkedin_oauth():
 # ─── Main App ────────────────────────────────────────────────────
 
 def main():
-    st.title("🎙️ AI Podcast to LinkedIn Article")
-    st.markdown("Scrape **podcast**, transcribe, generate a LinkedIn article, and publish.")
-
-    _handle_linkedin_oauth()
-
-    if "podcast_article_prompt" not in st.session_state:
-        st.session_state.podcast_article_prompt = default_article_prompt("podcast")
-
-    st.markdown(
+    st.html(
         """
         <style>
-        div[data-testid="stHorizontalBlock"] {
-            align-items: center;
-            flex-wrap: nowrap !important;
+        [data-testid="stMainBlockContainer"] {
+            padding-top: 4.25rem;
         }
-        div[data-testid="stHorizontalBlock"] > div {
-            min-width: 0;
+        .st-key-podcast_intro h1 {
+            font-size: clamp(1.625rem, 3vw, 2rem);
+            padding: 0 0 0.3rem;
+            text-wrap: balance;
+        }
+        :is(.st-key-podcast_intro, .st-key-podcast_account, .st-key-podcast_source)
+        [data-testid="stHeading"] [data-testid="stMarkdownContainer"] {
+            margin-bottom: 0;
+        }
+        .st-key-podcast_account, .st-key-podcast_source {
+            padding-block: 0.65rem;
+            row-gap: 0.6rem;
+        }
+        .st-key-podcast_account h3, .st-key-podcast_source h3 {
+            padding: 0;
+            font-size: 1.25rem;
+        }
+        @media (max-width: 38rem) {
+            .st-key-podcast_source [data-testid="stHorizontalBlock"] {
+                gap: 0.5rem;
+            }
+            .st-key-podcast_source [data-testid="stHorizontalBlock"] > [data-testid="stElementContainer"] {
+                flex-basis: 100%;
+            }
         }
         button[kind="primary"] {
             background: #9ad1ff;
@@ -1775,9 +1788,16 @@ def main():
             accent-color: #7fbef2;
         }
         </style>
-        """,
-        unsafe_allow_html=True,
+        """
     )
+    with st.container(key="podcast_intro", gap=None):
+        st.title("🎙️ AI Podcast to LinkedIn Article")
+        st.markdown("Scrape **podcast**, transcribe, generate a LinkedIn article, and publish.")
+
+    _handle_linkedin_oauth()
+
+    if "podcast_article_prompt" not in st.session_state:
+        st.session_state.podcast_article_prompt = default_article_prompt("podcast")
 
     token_active = (
         "linkedin_token" in st.session_state
@@ -1785,70 +1805,31 @@ def main():
     )
 
     # ── Step 1: Connect and select a source ──
-    row1_left = st.container(border=True)
-    row1_right = st.container(border=True)
-    with row1_left:
-        config = get_linkedin_config() if not token_active else None
-        oauth_ready = bool(config and st.session_state.get("_oauth_ready"))
-
-        if config:
-            heading_col, auth_col = st.columns(
-                [2, 1],
-                vertical_alignment="center",
-            )
-            with heading_col:
-                st.subheader("Connect LinkedIn Account")
-            with auth_col:
-                if oauth_ready:
-                    render_linkedin_auth_button(config)
-                elif st.button(
-                    "Connect LinkedIn Account",
-                    type="primary",
-                    width="stretch",
-                ):
-                    _prepare_linkedin_oauth()
-                    st.rerun()
-        else:
-            st.subheader("Connect LinkedIn Account")
-
-        if not token_active:
-            if oauth_ready and st.button("Cancel", key="cancel_oauth"):
-                st.session_state.pop("_oauth_ready", None)
-                st.rerun()
-        else:
-            st.success("LinkedIn connected!")
+    with st.container(key="podcast_account", border=True, horizontal=True, vertical_alignment="center"):
+        st.subheader("Connect LinkedIn Account")
+        if token_active:
+            st.badge("LinkedIn connected!", color="green")
             if st.button("Disconnect LinkedIn"):
                 for key in ["linkedin_token", "token_expires", "author_id"]:
                     st.session_state.pop(key, None)
                 st.session_state.pop("_oauth_ready", None)
                 st.rerun()
+        else:
+            config = get_linkedin_config()
+            if config and st.session_state.get("_oauth_ready"):
+                render_linkedin_auth_button(config)
+                if st.button("Cancel", key="cancel_oauth"):
+                    st.session_state.pop("_oauth_ready", None)
+                    st.rerun()
+            elif config and st.button("Connect LinkedIn Account", type="primary"):
+                _prepare_linkedin_oauth()
+                st.rerun()
 
-    with row1_right:
+    with st.container(key="podcast_source", border=True):
         source_controls_enabled = token_active
         podcast_names = list(PODCAST_SOURCES.keys())
-        source_heading_col, podcast_selector_col = st.columns(
-            [3, 2],
-            vertical_alignment="center",
-        )
-        with source_heading_col:
-            if not source_controls_enabled:
-                st.html(
-                    """
-                    <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
-                        <h3 style="margin:0;">Set Source</h3>
-                        <span
-                            title="Connect LinkedIn Account first to enable source setup."
-                            style="font-size:0.82rem; color:#64748b;"
-                        >
-                            ⓘ Connect LinkedIn Account first to enable source setup.
-                        </span>
-                    </div>
-                    """,
-                    width="stretch",
-                )
-            else:
-                st.subheader("Set Source")
-        with podcast_selector_col:
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.subheader("Set Source", width="content")
             selected_podcast = st.selectbox(
                 "Select Podcast",
                 podcast_names,
@@ -1858,37 +1839,43 @@ def main():
                 label_visibility="collapsed",
             )
 
+            fetch_latest = st.button(
+                "Fetch Latest Episode", type="primary", width=160, disabled=not source_controls_enabled
+            )
+
+        if not source_controls_enabled:
+            st.caption("Connect LinkedIn Account first to enable source setup.")
+
         selected_source = PODCAST_SOURCES[selected_podcast]
         st.session_state.selected_podcast_url = selected_source.get("episodes_url", "")
 
-        if st.button("Fetch Latest Episode", type="primary", disabled=not source_controls_enabled):
+        if fetch_latest:
             with st.spinner(f"Scraping {selected_podcast}..."):
                 try:
                     episode = scrape_latest_episode(selected_podcast)
                     episode["podcast_name"] = selected_podcast
                     st.session_state.episode = episode
                     st.session_state.source_mode = "latest"
-                    st.success(f"Found: **{episode['title']}**")
                     logger.info("Episode URL: %s", episode.get("url", ""))
                     logger.info("Audio URL: %s", episode.get("audio_url", ""))
-                    st.info(f"Episode URL: {episode.get('url', 'N/A')}")
-                    st.info(f"Audio URL: {episode.get('audio_url', 'N/A') or 'Not found'}")
                 except Exception as e:
                     st.error(f"Failed to scrape episode: {e}")
 
         if source_controls_enabled and "episode" in st.session_state:
             ep = st.session_state.episode
-            if ep.get("podcast_name"):
-                st.markdown(f"**Podcast:** {ep['podcast_name']}")
             st.markdown(f"**Title:** {ep['title']}")
-            if ep.get("date"):
-                st.markdown(f"**Date:** {ep['date']}")
-            if ep.get("description"):
-                st.markdown(f"**Description:** {ep['description'][:300]}")
-            st.markdown(f"**Episode URL:** {ep['url']}")
-            if ep.get("audio_url"):
-                st.markdown(f"**Audio URL:** `{ep['audio_url'][:100]}...`")
-            else:
+            with st.expander("Episode details"):
+                if ep.get("podcast_name"):
+                    st.markdown(f"**Podcast:** {ep['podcast_name']}")
+                if ep.get("date"):
+                    st.markdown(f"**Date:** {ep['date']}")
+                if ep.get("description"):
+                    st.markdown(f"**Description:** {ep['description'][:300]}")
+                if ep.get("url"):
+                    st.markdown(f"**Episode URL:** {ep['url']}")
+                if ep.get("audio_url"):
+                    st.markdown(f"**Audio URL:** {ep['audio_url']}")
+            if not ep.get("audio_url"):
                 st.warning("No audio URL found automatically. You can paste one below.")
                 manual_url = st.text_input(
                     "Paste audio URL (mp3/m4a):",
@@ -1899,28 +1886,26 @@ def main():
                     st.session_state.episode["audio_url"] = manual_url
                     st.session_state.source_mode = "url"
 
-        col_url = st.container()
-        col_btn = st.container()
-        with col_url:
+        with st.container(horizontal=True, vertical_alignment="center"):
             direct_url = st.text_input(
                 "Audio URL (mp3/m4a) or Spotify Creators episode link:",
                 key="direct_audio_url",
                 label_visibility="collapsed",
-                placeholder="Paste audio URL or Spotify Creators episode link...",
+                placeholder="Audio URL or Spotify Creators link",
                 disabled=not source_controls_enabled,
             )
-        with col_btn:
-            if st.button("Set URL", disabled=(not source_controls_enabled or not direct_url)):
-                try:
-                    with st.spinner("Resolving audio URL..."):
-                        resolved_episode = _episode_from_direct_input(direct_url)
-                except Exception as e:
-                    st.error(f"Failed to resolve audio URL: {e}")
-                else:
-                    st.session_state.episode = resolved_episode
-                    st.session_state.source_mode = "url"
-                    st.success("Audio URL set!")
-                    st.rerun()
+            set_url = st.button("Set URL", width=160, disabled=not source_controls_enabled or not direct_url)
+        if set_url:
+            try:
+                with st.spinner("Resolving audio URL..."):
+                    resolved_episode = _episode_from_direct_input(direct_url)
+            except Exception as e:
+                st.error(f"Failed to resolve audio URL: {e}")
+            else:
+                st.session_state.episode = resolved_episode
+                st.session_state.source_mode = "url"
+                st.success("Audio URL set!")
+                st.rerun()
 
     prepare_section = st.container()
     run_prepare_all = prepare_section.button("Prepare All")
